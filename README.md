@@ -12,6 +12,10 @@
 
 TiltedEvolution is a framework created to enable multiplayer in Bethesda games, currently supporting **Skyrim Special Edition**.
 
+## Unofficial fork — release candidate
+
+The `enhanced-dev` branch contains experimental fork changes. For the fork's Windows test builds, use [Fork validation](https://github.com/roxas458/TiltedEvolution/actions/workflows/fork-validation.yml), [installation instructions (Russian)](FORK_INSTALL_RU.md), [release notes and known limitations](FORK_RELEASE_NOTES.md), and [development/validation details](FORK_DEVELOPMENT.md). Use matching client/server builds. The upstream links below describe the original project.
+
 ## Getting started
 To play Skyrim Together, go to the [nexus page](https://www.nexusmods.com/skyrimspecialedition/mods/69993).
 

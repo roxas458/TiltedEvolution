@@ -135,6 +135,29 @@ jobs:
           rm -f str-build/SkyrimTogetherReborn/*.pdb str-build/SkyrimTogetherReborn/*.lib str-build/SkyrimTogetherReborn/*.exp
           rm -f str-build/SkyrimTogetherReborn/*Tests.exe
 
+      - name: Verify staged playable package and record build identity
+        if: ${{ inputs.upload-build-for-next-job }}
+        run: |
+          moddir=str-build/SkyrimTogetherReborn
+          test -s "$moddir/SkyrimTogether.exe"
+          test -s "$moddir/SkyrimTogetherServer.exe"
+          test -s "$moddir/STServer.dll"
+          test -s "$moddir/config/STServer.ini"
+          test -d "$moddir/UI"
+          test -s str-build/SkyrimTogether.esp
+          test -s str-build/SkyrimTogetherQuestPatches.esp
+          test -d str-build/scripts
+          test -d str-build/SkyrimTogetherRebornBehaviors
+          cp LICENSE FORK_INSTALL_RU.md FORK_RELEASE_NOTES.md "$moddir/"
+          commit="$(git rev-parse HEAD)"
+          printf '%s\n' \
+            "Source commit: $commit" \
+            "Source: https://github.com/$GITHUB_REPOSITORY/tree/$commit" \
+            "Skyrim configuration: $SKYRIM_VERSION" \
+            "Build mode: $BUILD_MODE" \
+            "Artifact version: $ARTIFACT_VERSION" \
+            "TPTests: passed" > "$moddir/BUILD-MANIFEST.txt"
+
       - name: Create Windows release zips
         if: ${{ inputs.upload-build-for-next-job }}
         run: |
@@ -145,6 +168,14 @@ jobs:
           (cd str-pdb && 7z a -tzip \
             "../release-assets/SkyrimTogether-${ARTIFACT_VERSION}-windows-${{ matrix.arch }}${{ env.ASSET_SUFFIX }}-debug-symbols.zip" \
             .)
+
+      - name: Test release archive integrity
+        if: ${{ inputs.upload-build-for-next-job }}
+        run: |
+          for zip in release-assets/*.zip; do
+            7z t "$zip"
+            sha256sum "$zip"
+          done
 
       - name: Upload playable build
         if: ${{ inputs.upload-build-for-next-job }}
