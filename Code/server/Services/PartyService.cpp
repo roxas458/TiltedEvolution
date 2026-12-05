@@ -64,9 +64,9 @@ PartyService::Party* PartyService::GetPlayerParty(Player* const apPlayer) noexce
     auto& inviterPartyComponent = apPlayer->GetParty();
     if (inviterPartyComponent.JoinedPartyId)
     {
-        const auto it = m_parties.find(*inviterPartyComponent.JoinedPartyId);
+        auto it = m_parties.find(*inviterPartyComponent.JoinedPartyId);
         if (it != m_parties.end())
-            return &it->second;
+            return &it.value();
     }
 
     return nullptr;
@@ -367,13 +367,13 @@ void PartyService::RemovePlayerFromParty(Player* apPlayer) noexcept
     {
         auto id = *pPartyComponent->JoinedPartyId;
 
-        const auto it = m_parties.find(id);
+        auto it = m_parties.find(id);
         if (it == m_parties.end())
         {
             pPartyComponent->JoinedPartyId.reset();
             return;
         }
-        auto& party = it->second;
+        auto& party = it.value();
         auto& members = party.Members;
 
         const auto member = std::find(std::begin(members), std::end(members), apPlayer);
