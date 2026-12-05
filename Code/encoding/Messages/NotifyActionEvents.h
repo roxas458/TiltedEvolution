@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Message.h"
-#include <Structs/ActionEvent.h>
+#include <Structs/ActionEventBatch.h>
 
 /**
  * @brief Animation actions relayed as soon as the owner's RequestActionEvents arrives. Sent reliably.
@@ -20,6 +20,6 @@ struct NotifyActionEvents final : ServerMessage
 
     bool operator==(const NotifyActionEvents& acRhs) const noexcept { return Actions == acRhs.Actions && GetOpcode() == acRhs.GetOpcode(); }
 
-    // Server id -> actions in the order they were performed
-    TiltedPhoques::Map<uint32_t, Vector<ActionEvent>> Actions{};
+    // Server id -> ownership generation and ordered actions
+    TiltedPhoques::Map<uint32_t, ActionEventBatch> Actions{};
 };

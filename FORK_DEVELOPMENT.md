@@ -84,3 +84,14 @@ When a spawn recovers a missed transfer, or a transfer changes the epoch of an a
 This changes the wire format: rebuild all clients and the server from the same commit, never mix with 0.2.0 or upstream binaries. No engine hook, AI routine or game address changed. Action-event epochs, complete animation reconciliation, furniture, AI and quest behavior remain separate work.
 
 Added Catch2 round-trip tests for both movement message directions with different actor epochs, plus an equality check. These tests are written but not executed. Manual follow-up: F02/F03/F05 and A -> B -> A under reordering, with both clients observing the actor before and after each handoff. Check that the old generation cannot update the server or enter the receiver's interpolation buffer.
+
+
+## 0.4.0 — Animation Overhaul: ownership-scoped reliable action batches
+
+Reliable animation messages now carry a per-actor ownership epoch, like movement in 0.3.0. The local client stamps the batch, the server validates owner and generation before accepting or relaying events, and the receiving client only queues actions for the known remote generation. Multiple actors in a single message may have different generations.
+
+The server replay cache now records only events accepted by its existing script checks, not canceled events. On ownership changes the client clears the previous animation queue while preserving the actor's currently displayed graph; when a newer spawn recovers a missed transfer, the new spawn's replay chain replaces the queue, including the pending 3D copy. ReplayCount is explicitly initialized.
+
+This does not reconstruct the full animation graph on an ordinary ownership transfer. Pending actions discarded during a handoff may need canonical replay support in a later milestone. No engine hook, furniture mapping, event ID conversion, or AI behavior was changed. Do not claim that sitting/sleeping is fixed without in-game evidence.
+
+Updated the two existing action-message round-trip cases with different actor generations and added a batch equality test. No native build or TPTests run was performed. Rebuild all clients and the server from the same commit because the action wire format changed again. Manual follow-up: compare F02/F03/F05 with a seated NPC, idle exit, sleep and furniture transitions; verify late join replay, missed-transfer spawn recovery, and A -> B -> A under latency. Check for dropped transitions as well as stale actions.

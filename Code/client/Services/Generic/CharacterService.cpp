@@ -542,6 +542,10 @@ void CharacterService::OnCharacterSpawn(const CharacterSpawnRequest& acMessage) 
             InterpolationSystem::Setup(m_world, *remoteItor).Position = cPosition;
         }
 
+        // A newer spawn provides a canonical replay chain; replace, rather than append to, the old queue.
+        AnimationSystem::Setup(m_world, *remoteItor);
+        AnimationSystem::AddActionsForReplay(m_world.get<RemoteAnimationComponent>(*remoteItor), acMessage.ActionsToReplay);
+
         InventoryService::ApplyRemoteInventory(m_world, *remoteItor, acMessage.InventoryContent);
 
         if (auto* pWaitingFor3D = m_world.try_get<WaitingFor3D>(*remoteItor))
@@ -549,6 +553,7 @@ void CharacterService::OnCharacterSpawn(const CharacterSpawnRequest& acMessage) 
             pWaitingFor3D->SpawnRequest.InitialActorValues = acMessage.InitialActorValues;
             pWaitingFor3D->SpawnRequest.IsDead = acMessage.IsDead;
             pWaitingFor3D->SpawnRequest.OwnershipEpoch = acMessage.OwnershipEpoch;
+            pWaitingFor3D->SpawnRequest.ActionsToReplay = acMessage.ActionsToReplay;
         }
         else if (const auto* pFormIdComponent = m_world.try_get<FormIdComponent>(*remoteItor))
         {
@@ -741,17 +746,21 @@ void CharacterService::OnNotifyActionEvents(const NotifyActionEvents& acMessage)
 {
     auto view = m_world.view<RemoteComponent, RemoteAnimationComponent>();
 
-    for (const auto& [serverId, actions] : acMessage.Actions)
+    for (const auto& [serverId, batch] : acMessage.Actions)
     {
         auto itor = std::find_if(std::begin(view), std::end(view), [serverId = serverId, view](entt::entity entity) { return view.get<RemoteComponent>(entity).Id == serverId; });
 
         if (itor == std::end(view))
             continue;
 
+        const auto& remoteComponent = view.get<RemoteComponent>(*itor);
+        if (batch.OwnershipEpoch == 0 || batch.OwnershipEpoch != remoteComponent.OwnershipEpoch)
+            continue;
+
         auto& animationComponent = view.get<RemoteAnimationComponent>(*itor);
 
         // Played once the actor's playback clock reaches their tick, in step with its movement
-        for (const auto& action : actions)
+        for (const auto& action : batch.Actions)
         {
             animationComponent.TimePoints.push_back(action);
         }
@@ -869,6 +878,9 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
                 InterpolationSystem::Setup(m_world, cEntity).Position = cPosition;
             }
 
+            if (m_world.all_of<RemoteAnimationComponent>(cEntity))
+                AnimationSystem::Setup(m_world, cEntity);
+
             spdlog::warn("Declined ownership of actor {:X} at epoch {} because the actor is not ready", acMessage.ServerId, acMessage.OwnershipEpoch);
             DeclineOwnership(acMessage.ServerId, acMessage.OwnershipEpoch);
             return;
@@ -910,8 +922,8 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
         const glm::vec3 cPosition = pActor ? pActor->position : (pOldInterpolationComponent ? pOldInterpolationComponent->Position : glm::vec3{});
         InterpolationSystem::Setup(m_world, cEntity).Position = cPosition;
 
-        if (!m_world.all_of<RemoteAnimationComponent>(cEntity))
-            AnimationSystem::Setup(m_world, cEntity);
+        // The previous owner's queued actions use a different timeline.
+        AnimationSystem::Setup(m_world, cEntity);
     }
     else if (auto* pRemoteComponent = m_world.try_get<RemoteComponent>(cEntity))
     {
@@ -921,6 +933,8 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
             const glm::vec3 cPosition = pInterpolation->Position;
             InterpolationSystem::Setup(m_world, cEntity).Position = cPosition;
         }
+        if (m_world.all_of<RemoteAnimationComponent>(cEntity))
+            AnimationSystem::Setup(m_world, cEntity);
     }
 
     ReconcileActorData(cEntity, pActor, acMessage.OwnershipEpoch, acMessage.CurrentActorData, pActor && pActor->GetNiNode(), false);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Message.h"
-#include <Structs/ActionEvent.h>
+#include <Structs/ActionEventBatch.h>
 
 /**
  * @brief Animation actions performed by actors owned by the sender, sent reliably along with each movement snapshot.
@@ -22,6 +22,6 @@ struct RequestActionEvents final : ClientMessage
 
     bool operator==(const RequestActionEvents& acRhs) const noexcept { return Actions == acRhs.Actions && GetOpcode() == acRhs.GetOpcode(); }
 
-    // Server id -> actions in the order they were performed
-    TiltedPhoques::Map<uint32_t, Vector<ActionEvent>> Actions{};
+    // Server id -> ownership generation and ordered actions
+    TiltedPhoques::Map<uint32_t, ActionEventBatch> Actions{};
 };

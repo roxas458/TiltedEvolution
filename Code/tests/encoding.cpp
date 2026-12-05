@@ -493,8 +493,8 @@ TEST_CASE("Packets", "[encoding.packets]")
         secondAction.TargetEventName = "toast";
 
         RequestActionEvents sendMessage, recvMessage;
-        sendMessage.Actions[1] = {firstAction, secondAction};
-        sendMessage.Actions[7] = {secondAction};
+        sendMessage.Actions[1] = {1, {firstAction, secondAction}};
+        sendMessage.Actions[7] = {300, {secondAction}};
 
         Buffer buff(1000);
         Buffer::Writer writer(&buff);
@@ -518,7 +518,8 @@ TEST_CASE("Packets", "[encoding.packets]")
         action.EventName = "blockStart";
 
         NotifyActionEvents sendMessage;
-        sendMessage.Actions[3] = {action, action};
+        sendMessage.Actions[3] = {7, {action, action}};
+        sendMessage.Actions[9] = {300, {action}};
 
         Buffer buff(1000);
         Buffer::Writer writer(&buff);
@@ -666,4 +667,13 @@ TEST_CASE("Movement ownership epochs survive both network directions", "[encodin
         second.OwnershipEpoch = 2;
         REQUIRE(first != second);
     }
+}
+
+TEST_CASE("Animation batches include ownership in equality", "[encoding.action_epoch]")
+{
+    ActionEventBatch first{1, {ActionEvent{}}};
+    ActionEventBatch second{2, {ActionEvent{}}};
+    REQUIRE_FALSE(first == second);
+    second.OwnershipEpoch = 1;
+    REQUIRE(first == second);
 }

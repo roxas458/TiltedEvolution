@@ -455,7 +455,7 @@ void CharacterService::OnActionEventsRequest(const PacketEvent<RequestActionEven
 
     auto& message = acMessage.Packet;
 
-    for (auto& [id, actions] : message.Actions)
+    for (const auto& [id, batch] : message.Actions)
     {
         const auto entity = static_cast<entt::entity>(id);
 
@@ -466,17 +466,23 @@ void CharacterService::OnActionEventsRequest(const PacketEvent<RequestActionEven
             continue;
         }
 
-        NotifyActionEvents notify;
-        auto& acceptedActions = notify.Actions[id];
+        const auto& ownerComponent = view.get<OwnerComponent>(*itor);
+        if (!ownerComponent.IsCurrentOwner(acMessage.GetSender(), batch.OwnershipEpoch))
+            continue;
 
-        for (auto& action : actions)
+        NotifyActionEvents notify;
+        auto& acceptedBatch = notify.Actions[id];
+        acceptedBatch.OwnershipEpoch = batch.OwnershipEpoch;
+        auto& acceptedActions = acceptedBatch.Actions;
+
+        for (const auto& action : batch.Actions)
         {
             auto [canceled, reason] = GameServer::Get()->GetWorld().GetScriptService().HandleCharacterMove(entity);
             if (!canceled)
                 acceptedActions.push_back(action);
         }
 
-        view.get<AnimationComponent>(*itor).ActionsReplayCache.AppendAll(actions);
+        view.get<AnimationComponent>(*itor).ActionsReplayCache.AppendAll(acceptedActions);
 
         if (!acceptedActions.empty())
             GameServer::Get()->SendToPlayersInRange(notify, entity, acMessage.pPlayer);
