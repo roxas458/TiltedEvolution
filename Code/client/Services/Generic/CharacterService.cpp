@@ -535,6 +535,13 @@ void CharacterService::OnCharacterSpawn(const CharacterSpawnRequest& acMessage) 
         spdlog::info("Adopting ownership epoch {} for spawned actor {:X}, the transfer from epoch {} was missed", acMessage.OwnershipEpoch, acMessage.ServerId, remoteComponent.OwnershipEpoch);
         remoteComponent.OwnershipEpoch = acMessage.OwnershipEpoch;
 
+        // A spawn can recover a missed transfer. Discard samples from the previous owner's timeline as well.
+        if (const auto* pInterpolation = m_world.try_get<InterpolationComponent>(*remoteItor))
+        {
+            const glm::vec3 cPosition = pInterpolation->Position;
+            InterpolationSystem::Setup(m_world, *remoteItor).Position = cPosition;
+        }
+
         InventoryService::ApplyRemoteInventory(m_world, *remoteItor, acMessage.InventoryContent);
 
         if (auto* pWaitingFor3D = m_world.try_get<WaitingFor3D>(*remoteItor))
@@ -710,6 +717,11 @@ void CharacterService::OnReferencesMoveRequest(const ServerReferencesMoveRequest
         if (itor == std::end(view))
             continue;
 
+        const auto& remoteComponent = view.get<RemoteComponent>(*itor);
+        // Reliable ownership notifications establish the timeline. Never adopt an epoch from an unreliable snapshot.
+        if (movement.OwnershipEpoch == 0 || movement.OwnershipEpoch != remoteComponent.OwnershipEpoch)
+            continue;
+
         auto& interpolationComponent = view.get<InterpolationComponent>(*itor);
 
         InterpolationComponent::TimePoint point;
@@ -851,6 +863,12 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
             else if (cachedRefId != 0)
                 m_world.emplace<RemoteComponent>(cEntity, acMessage.ServerId, cachedRefId, acMessage.OwnershipEpoch);
 
+            if (const auto* pInterpolation = m_world.try_get<InterpolationComponent>(cEntity))
+            {
+                const glm::vec3 cPosition = pInterpolation->Position;
+                InterpolationSystem::Setup(m_world, cEntity).Position = cPosition;
+            }
+
             spdlog::warn("Declined ownership of actor {:X} at epoch {} because the actor is not ready", acMessage.ServerId, acMessage.OwnershipEpoch);
             DeclineOwnership(acMessage.ServerId, acMessage.OwnershipEpoch);
             return;
@@ -898,6 +916,11 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
     else if (auto* pRemoteComponent = m_world.try_get<RemoteComponent>(cEntity))
     {
         pRemoteComponent->OwnershipEpoch = acMessage.OwnershipEpoch;
+        if (const auto* pInterpolation = m_world.try_get<InterpolationComponent>(cEntity))
+        {
+            const glm::vec3 cPosition = pInterpolation->Position;
+            InterpolationSystem::Setup(m_world, cEntity).Position = cPosition;
+        }
     }
 
     ReconcileActorData(cEntity, pActor, acMessage.OwnershipEpoch, acMessage.CurrentActorData, pActor && pActor->GetNiNode(), false);
@@ -1926,7 +1949,9 @@ void CharacterService::RunLocalUpdates() const noexcept
             movementMessage.Updates.clear();
         }
 
-        AnimationSystem::SerializeMovement(m_world, pActor, movementMessage.Updates[localComponent.Id]);
+        auto& movement = movementMessage.Updates[localComponent.Id];
+        movement.OwnershipEpoch = localComponent.OwnershipEpoch;
+        AnimationSystem::SerializeMovement(m_world, pActor, movement);
     }
 
     if (!actionsMessage.Actions.empty())

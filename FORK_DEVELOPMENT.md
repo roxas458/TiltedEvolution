@@ -70,6 +70,17 @@ The fork now tracks the latest accepted capture tick separately per actor and cu
 
 The tracker uses the server's current epoch, not an epoch sent by the packet. Existing OwnerView checks reject a different sender; a packet delayed across a transfer away and back to the same sender is not distinguishable under the current wire format. This milestone does not solve that case, packet loss recovery, reconnect or NPC AI.
 
-Regression tests: Code/tests/movement_snapshot_order.cpp (five Catch2 sections). Run the existing TPTests target via the foundation validation script. A standalone C++20 assertion harness for the same dependency-free tracker passed locally; full TPTests, server/client compilation and gameplay remain unverified.
+Regression tests: Code/tests/movement_snapshot_order.cpp (five Catch2 sections). Run the existing TPTests target via the foundation validation script. The earlier standalone-harness result is not independently verified in this development session. Full TPTests, server/client compilation and gameplay remain unverified.
 
 Manual follow-up: repeat F02, F03 and F05 with a jittery/reordering connection using the existing network debug simulation; compare both clients' logs and server state around a cell change or ownership handoff. Also repeat with a stable connection. Do not claim in-game improvement until both pass.
+
+
+## 0.3.0 — NPC Synchronization: movement ownership generations
+
+Movement now carries the actor's ownership epoch in both directions. The sending client stamps its LocalComponent epoch, the server validates the owner and epoch before mutating canonical state or relaying, and the receiving client only accepts movement matching its RemoteComponent epoch. Old packets after A -> B -> A cannot be mistaken for the current owner's movement. Unreliable packets arriving before a reliable ownership notification are deliberately dropped; subsequent periodic snapshots recover movement without speculative adoption. Late same-epoch snapshots still follow the 0.2.0 interpolation path.
+
+When a spawn recovers a missed transfer, or a transfer changes the epoch of an actor without a ready local form, reset existing movement interpolation while retaining its last displayed position. Normal ready-actor ownership changes already reset interpolation upstream.
+
+This changes the wire format: rebuild all clients and the server from the same commit, never mix with 0.2.0 or upstream binaries. No engine hook, AI routine or game address changed. Action-event epochs, complete animation reconciliation, furniture, AI and quest behavior remain separate work.
+
+Added Catch2 round-trip tests for both movement message directions with different actor epochs, plus an equality check. These tests are written but not executed. Manual follow-up: F02/F03/F05 and A -> B -> A under reordering, with both clients observing the actor before and after each handoff. Check that the old generation cannot update the server or enter the receiver's interpolation buffer.

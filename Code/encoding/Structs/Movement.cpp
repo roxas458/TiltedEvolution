@@ -1,11 +1,12 @@
 #include <Structs/Movement.h>
 #include <TiltedCore/Serialization.hpp>
+#include <limits>
 
 using TiltedPhoques::Serialization;
 
 bool Movement::operator==(const Movement& acRhs) const noexcept
 {
-    return CellId == acRhs.CellId && WorldSpaceId == acRhs.WorldSpaceId && Position == acRhs.Position && Rotation == acRhs.Rotation && Variables == acRhs.Variables && Direction == acRhs.Direction && HasLookAt == acRhs.HasLookAt && LookOffset == acRhs.LookOffset;
+    return OwnershipEpoch == acRhs.OwnershipEpoch && CellId == acRhs.CellId && WorldSpaceId == acRhs.WorldSpaceId && Position == acRhs.Position && Rotation == acRhs.Rotation && Variables == acRhs.Variables && Direction == acRhs.Direction && HasLookAt == acRhs.HasLookAt && LookOffset == acRhs.LookOffset;
 }
 
 bool Movement::operator!=(const Movement& acRhs) const noexcept
@@ -15,6 +16,7 @@ bool Movement::operator!=(const Movement& acRhs) const noexcept
 
 void Movement::Serialize(TiltedPhoques::Buffer::Writer& aWriter) const noexcept
 {
+    Serialization::WriteVarInt(aWriter, OwnershipEpoch);
     CellId.Serialize(aWriter);
     WorldSpaceId.Serialize(aWriter);
     Position.Serialize(aWriter);
@@ -29,6 +31,8 @@ void Movement::Serialize(TiltedPhoques::Buffer::Writer& aWriter) const noexcept
 
 void Movement::Deserialize(TiltedPhoques::Buffer::Reader& aReader) noexcept
 {
+    const auto cEpoch = Serialization::ReadVarInt(aReader);
+    OwnershipEpoch = cEpoch <= std::numeric_limits<uint32_t>::max() ? static_cast<uint32_t>(cEpoch) : 0;
     CellId.Deserialize(aReader);
     WorldSpaceId.Deserialize(aReader);
     Position.Deserialize(aReader);

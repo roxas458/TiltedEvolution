@@ -15,6 +15,8 @@
 
 #include <Messages/ClientMessageFactory.h>
 #include <Messages/ServerMessageFactory.h>
+#include <Messages/ClientReferencesMoveRequest.h>
+#include <Messages/ServerReferencesMoveRequest.h>
 #include <Structs/Vector2_NetQuantize.h>
 
 #include <TiltedCore/Math.hpp>
@@ -612,5 +614,56 @@ TEST_CASE("StringCache", "[encoding.string_cache]")
         recvUpdate.DeserializeRaw(reader);
 
         REQUIRE(update == recvUpdate);
+    }
+}
+
+TEST_CASE("Movement ownership epochs survive both network directions", "[encoding.movement_epoch]")
+{
+    ClientReferencesMoveRequest upstream;
+    upstream.Tick = 100;
+    upstream.Updates[10].OwnershipEpoch = 1;
+    upstream.Updates[20].OwnershipEpoch = 300;
+    upstream.Updates[10].CellId.BaseId = 12;
+    upstream.Updates[20].CellId.BaseId = 34;
+
+    SECTION("Client to server")
+    {
+        Buffer buff(4096);
+        Buffer::Writer writer(&buff);
+        upstream.Serialize(writer);
+
+        Buffer::Reader reader(&buff);
+        const ClientMessageFactory factory;
+        auto pMessage = factory.Extract(reader);
+        REQUIRE(pMessage);
+        REQUIRE(pMessage->GetOpcode() == upstream.GetOpcode());
+        REQUIRE(*CastUnique<ClientReferencesMoveRequest>(std::move(pMessage)) == upstream);
+    }
+
+    SECTION("Server to client")
+    {
+        ServerReferencesMoveRequest downstream;
+        downstream.Tick = upstream.Tick;
+        downstream.Updates = upstream.Updates;
+
+        Buffer buff(4096);
+        Buffer::Writer writer(&buff);
+        downstream.Serialize(writer);
+
+        Buffer::Reader reader(&buff);
+        const ServerMessageFactory factory;
+        auto pMessage = factory.Extract(reader);
+        REQUIRE(pMessage);
+        REQUIRE(pMessage->GetOpcode() == downstream.GetOpcode());
+        REQUIRE(*CastUnique<ServerReferencesMoveRequest>(std::move(pMessage)) == downstream);
+    }
+
+    SECTION("Different epochs are different movement states")
+    {
+        Movement first{};
+        Movement second{};
+        first.OwnershipEpoch = 1;
+        second.OwnershipEpoch = 2;
+        REQUIRE(first != second);
     }
 }

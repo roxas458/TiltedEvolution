@@ -415,6 +415,10 @@ void CharacterService::OnReferencesMoveRequest(const PacketEvent<ClientReference
         const auto& characterComponent = view.get<CharacterComponent>(*itor);
 
         const auto& ownerComponent = view.get<OwnerComponent>(*itor);
+        // OwnerView checks the sender; the generation also rejects delayed packets if ownership returned to that sender.
+        if (!ownerComponent.IsCurrentOwner(acMessage.GetSender(), movement.OwnershipEpoch))
+            continue;
+
         const CellIdComponent cSnapshotCell(movement.CellId, movement.WorldSpaceId,
             GridCellCoords::CalculateGridCellCoords(movement.Position.x, movement.Position.y));
 
