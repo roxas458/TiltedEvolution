@@ -159,6 +159,7 @@ void PartyService::OnPartyChangeLeader(const PacketEvent<PartyChangeLeaderReques
                 if (pPlayer->GetId() == pNewLeader->GetId())
                 {
                     party.LeaderPlayerId = pPlayer->GetId();
+                    party.CachedWeather = {};
                     spdlog::debug("[PartyService]: Changed party leader to {}, updating party members.", party.LeaderPlayerId);
                     BroadcastPartyInfo(*inviterPartyComponent.JoinedPartyId);
                     break;
@@ -367,6 +368,7 @@ void PartyService::RemovePlayerFromParty(Player* apPlayer) noexcept
             if (party.LeaderPlayerId == apPlayer->GetId())
             {
                 party.LeaderPlayerId = members.at(0)->GetId(); // Reassign party leader
+                party.CachedWeather = {};
                 spdlog::debug("[PartyService]: Leader left, reassigned party leader to {}", party.LeaderPlayerId);
             }
             spdlog::debug("[PartyService]: Updating other party players of removal.");

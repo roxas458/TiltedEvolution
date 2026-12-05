@@ -27,16 +27,43 @@ WeatherService::WeatherService(World& aWorld, TransportService& aTransport, entt
 
 void WeatherService::OnUpdate(const UpdateEvent& acEvent) noexcept
 {
+    const auto& party = m_world.GetPartyService();
+    if (!m_transport.IsConnected() || !party.IsInParty())
+        return;
+
+    if (!m_hasTrackedLeader || m_lastLeaderId != party.GetLeaderPlayerId())
+    {
+        m_hasTrackedLeader = true;
+        m_lastLeaderId = party.GetLeaderPlayerId();
+        // Clear the previous leader's override and force the new leader to publish a fresh state.
+        ToggleGameWeatherSystem(true);
+        if (!party.IsLeader())
+        {
+            const auto view = m_world.view<PlayerComponent>(entt::exclude<WaitingFor3D>);
+            for (auto entity : view)
+            {
+                if (view.get<PlayerComponent>(entity).Id == m_lastLeaderId)
+                {
+                    ToggleGameWeatherSystem(false);
+                    break;
+                }
+            }
+        }
+    }
+
     RunWeatherUpdates(acEvent.Delta);
 }
 
 void WeatherService::OnDisconnected(const DisconnectedEvent& acEvent) noexcept
 {
+    m_hasTrackedLeader = false;
     ToggleGameWeatherSystem(true);
 }
 
 void WeatherService::OnPartyJoinedEvent(const PartyJoinedEvent& acEvent) noexcept
 {
+    m_hasTrackedLeader = true;
+    m_lastLeaderId = m_world.GetPartyService().GetLeaderPlayerId();
     if (!acEvent.IsLeader)
     {
         // TODO: why is this loop here? Party should always have a leader.
@@ -89,6 +116,7 @@ void WeatherService::OnPartyJoinedEvent(const PartyJoinedEvent& acEvent) noexcep
 
 void WeatherService::OnPartyLeftEvent(const PartyLeftEvent& acEvent) noexcept
 {
+    m_hasTrackedLeader = false;
     ToggleGameWeatherSystem(true);
 }
 
@@ -121,6 +149,25 @@ void WeatherService::OnPlayerComponentRemoved(entt::registry& aRegistry, entt::e
 
 void WeatherService::OnWeatherChange(const NotifyWeatherChange& acMessage) noexcept
 {
+    const auto& party = m_world.GetPartyService();
+    if (!party.IsInParty() || party.IsLeader() || !acMessage.Id)
+        return;
+
+    // Ignore global notifications when the local copy of the leader is not loaded.
+    const auto view = m_world.view<PlayerComponent>(entt::exclude<WaitingFor3D>);
+    bool leaderLoaded = false;
+    for (auto entity : view)
+    {
+        if (view.get<PlayerComponent>(entity).Id == party.GetLeaderPlayerId())
+        {
+            leaderLoaded = true;
+            break;
+        }
+    }
+    auto* pSky = Sky::Get();
+    if (!leaderLoaded || !pSky)
+        return;
+
     auto& modSystem = m_world.GetModSystem();
     const uint32_t weatherId = modSystem.GetGameId(acMessage.Id);
     TESWeather* pWeather = Cast<TESWeather>(TESForm::GetById(weatherId));
@@ -131,7 +178,7 @@ void WeatherService::OnWeatherChange(const NotifyWeatherChange& acMessage) noexc
         return;
     }
 
-    Sky::Get()->ForceWeather(pWeather);
+    pSky->ForceWeather(pWeather);
 
     m_cachedWeatherId = weatherId;
 }
@@ -185,7 +232,10 @@ void WeatherService::RunWeatherUpdates(const double acDelta) noexcept
 void WeatherService::ToggleGameWeatherSystem(bool aToggle) noexcept
 {
     if (aToggle)
-        Sky::Get()->ReleaseWeatherOverride();
+    {
+        if (auto* pSky = Sky::Get())
+            pSky->ReleaseWeatherOverride();
+    }
     else
         m_transport.Send(RequestCurrentWeather());
 
@@ -205,5 +255,6 @@ void WeatherService::SetCachedWeather() noexcept
         return;
     }
 
-    Sky::Get()->ForceWeather(pWeather);
+    if (auto* pSky = Sky::Get())
+        pSky->ForceWeather(pWeather);
 }

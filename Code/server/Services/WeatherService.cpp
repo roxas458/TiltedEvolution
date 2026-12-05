@@ -21,15 +21,17 @@ void WeatherService::OnWeatherChange(const PacketEvent<RequestWeatherChange>& ac
     notify.Id = acMessage.Packet.Id;
 
     auto* pParty = m_world.GetPartyService().GetPlayerParty(acMessage.pPlayer);
-    if (!pParty)
+    if (!pParty || pParty->LeaderPlayerId != acMessage.pPlayer->GetId() || !notify.Id)
         return;
-
-    pParty->CachedWeather = notify.Id;
 
     if (!acMessage.pPlayer->GetCharacter())
         return;
 
     const auto origin = *acMessage.pPlayer->GetCharacter();
+    if (!m_world.valid(origin) || !m_world.all_of<CellIdComponent>(origin))
+        return;
+
+    pParty->CachedWeather = notify.Id;
 
     GameServer::Get()->SendToPartyInRange(notify, acMessage.pPlayer->GetParty(), origin, acMessage.pPlayer);
 }
@@ -37,7 +39,7 @@ void WeatherService::OnWeatherChange(const PacketEvent<RequestWeatherChange>& ac
 void WeatherService::OnRequestCurrentWeather(const PacketEvent<RequestCurrentWeather>& acMessage) const noexcept
 {
     auto* pParty = m_world.GetPartyService().GetPlayerParty(acMessage.pPlayer);
-    if (!pParty)
+    if (!pParty || !pParty->CachedWeather)
         return;
 
     NotifyWeatherChange notify{};

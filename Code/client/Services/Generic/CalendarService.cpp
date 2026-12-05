@@ -28,8 +28,14 @@ CalendarService::CalendarService(World& aWorld, entt::dispatcher& aDispatcher, T
 
 void CalendarService::OnTimeUpdate(const ServerTimeSettings& acMessage) noexcept
 {
-    // disable the game clock
-    ToggleGameClock(false);
+    // Preserve the original offline calendar across subsequent resyncs.
+    if (!s_gameClockLocked)
+    {
+        ToggleGameClock(false);
+        m_fadeTimer = 0.f;
+    }
+    // A resync establishes a new time baseline; do not apply the old session's elapsed ticks.
+    m_lastTick = m_world.GetTick();
     m_onlineTime.m_timeModel.TimeScale = acMessage.timeModel.TimeScale;
     m_onlineTime.m_timeModel.Time = acMessage.timeModel.Time;
 
@@ -51,6 +57,7 @@ void CalendarService::OnDisconnected(const DisconnectedEvent&) noexcept
 {
     // signal a time transition
     m_fadeTimer = 0.f;
+    m_lastTick = 0;
     ToggleGameClock(true);
 }
 
@@ -95,7 +102,10 @@ void CalendarService::HandleUpdate(const UpdateEvent& aEvent) noexcept
 
         // we got disconnected or the client got ahead of us
         if (now < m_lastTick)
+        {
+            m_lastTick = now;
             return;
+        }
 
         const auto delta = now - m_lastTick;
         m_lastTick = now;

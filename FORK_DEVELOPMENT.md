@@ -115,3 +115,12 @@ The server keeps a per-party, per-quest relay state. Duplicate starts no longer 
 Dialogue and subtitle relays now require an existing NPC with character, owner and cell components. The current owner or a nearby non-owner may speak for it, preserving the existing player-dialogue-menu behavior. This is a server-side eligibility check; no scene engine hooks, raw topic mapping or voice playback were modified.
 
 The protocol has no quest run ID, so a delayed stop or stage from a previous run can still be ambiguous. This is not a full quest persistence or reconnect solution, and no new scene replay logic is included. Wire formats are unchanged. Added five pure lifecycle test sections to TPTests; native compilation and TPTests remain unverified. In-game follow-up: start, duplicate start, distinct stages, stop/restart, two party members progressing at once, NPC dialogue initiated by a nearby guest, and scenes with delayed lines. Use disposable saves.
+
+
+## 0.7.0 — World Synchronization: calendar and party weather
+
+Server weather changes are accepted only from the current party leader with a valid character/cell and nonempty weather ID. A leader change clears the cached weather; empty caches are not sent. Clients observe leader changes, release the previous override, and let the new leader publish fresh weather. Guests only apply notifications while the leader's player entity is loaded. Existing range routing is retained; no weather-region protocol or engine hook is added. A delayed notification from the old leader remains ambiguous because the weather message has no leader generation.
+
+Calendar resyncs reset the client tick baseline, disconnect clears it, and backward clock jumps rebase without advancing game time. The first synchronization captures offline calendar state, subsequent resyncs preserve that baseline. Server SetTime validates hour/minute/scale before mutation and uses minutes / 60; GetTime rounds to the nearest minute with midnight normalization. The date/calendar model and join-time selection are otherwise unchanged.
+
+Object activation and lock callbacks now guard missing object/actor/base-form pointers. This is defensive stability work only; it does not persist door positions or synchronize arbitrary levers. No wire-format changes. Added three Catch2 sections including all 1440 clock round trips. Native build, TPTests and in-game tests remain pending. Verify F05/F08, leader transfer, distant leader, map close, reconnect with clock reset, doors and chest lock changes.

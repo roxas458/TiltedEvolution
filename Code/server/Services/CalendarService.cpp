@@ -1,4 +1,5 @@
 #include <Services/CalendarService.h>
+#include <common/WorldTime.h>
 
 #include <GameServer.h>
 #include <World.h>
@@ -65,14 +66,10 @@ void CalendarService::OnPlayerJoin(const PlayerJoinEvent& acEvent) noexcept
 
 bool CalendarService::SetTime(int aHours, int aMinutes, float aScale) noexcept
 {
-    m_dateTime.m_timeModel.TimeScale = aScale;
-
-    if (aHours >= 0 && aHours <= 23 && aMinutes >= 0 && aMinutes <= 59)
+    if (WorldTime::IsValidClock(aHours, aMinutes, aScale))
     {
-        // encode time as skyrim time
-        auto minutes = static_cast<float>(aMinutes) * 0.17f;
-        minutes = floor(minutes * 100) / 1000;
-        m_dateTime.m_timeModel.Time = static_cast<float>(aHours) + minutes;
+        m_dateTime.m_timeModel.TimeScale = aScale;
+        m_dateTime.m_timeModel.Time = WorldTime::ToGameHour(aHours, aMinutes);
 
         SendTimeResync();
 
@@ -112,11 +109,7 @@ void CalendarService::SendTimeResync() noexcept
 
 CalendarService::TTime CalendarService::GetTime() const noexcept
 {
-    const auto hour = floor(m_dateTime.m_timeModel.Time);
-    const auto minutes = (m_dateTime.m_timeModel.Time - hour) / 17.f;
-
-    const auto flatMinutes = static_cast<int>(ceil((minutes * 100.f) * 10.f));
-    return {static_cast<int>(hour), flatMinutes};
+    return WorldTime::FromGameHour(m_dateTime.m_timeModel.Time);
 }
 
 CalendarService::TTime CalendarService::GetRealTime() noexcept
