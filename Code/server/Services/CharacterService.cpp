@@ -396,7 +396,7 @@ void CharacterService::OnReferencesMoveRequest(const PacketEvent<ClientReference
     auto& message = acMessage.Packet;
 
     // Relayed as soon as it arrives, with the owner's capture tick, so receivers can schedule it on the owner's timeline.
-    // Snapshots can arrive out of order, receivers sort them out.
+    // Snapshots can arrive out of order; receivers sort them out, but the canonical server state must not roll back.
     Map<Player*, ServerReferencesMoveRequest> messages;
 
     for (auto& [id, movement] : message.Updates)
@@ -414,19 +414,24 @@ void CharacterService::OnReferencesMoveRequest(const PacketEvent<ClientReference
         auto& cellIdComponent = view.get<CellIdComponent>(*itor);
         const auto& characterComponent = view.get<CharacterComponent>(*itor);
 
-        movementComponent.Tick = message.Tick;
-        movementComponent.Position = movement.Position;
-        movementComponent.Rotation = glm::vec3(movement.Rotation.x, 0.f, movement.Rotation.y);
-        movementComponent.Variables = movement.Variables;
-        movementComponent.Direction = movement.Direction;
+        const auto& ownerComponent = view.get<OwnerComponent>(*itor);
+        const CellIdComponent cSnapshotCell(movement.CellId, movement.WorldSpaceId,
+            GridCellCoords::CalculateGridCellCoords(movement.Position.x, movement.Position.y));
 
-        cellIdComponent.Cell = movement.CellId;
-        cellIdComponent.WorldSpaceId = movement.WorldSpaceId;
-        cellIdComponent.CenterCoords = GridCellCoords::CalculateGridCellCoords(movement.Position.x, movement.Position.y);
+        if (movementComponent.SnapshotOrder.TryAdvance(ownerComponent.OwnershipEpoch, message.Tick))
+        {
+            movementComponent.Tick = message.Tick;
+            movementComponent.Position = movement.Position;
+            movementComponent.Rotation = glm::vec3(movement.Rotation.x, 0.f, movement.Rotation.y);
+            movementComponent.Variables = movement.Variables;
+            movementComponent.Direction = movement.Direction;
+            cellIdComponent = cSnapshotCell;
+        }
 
+        // Preserve the original per-snapshot routing so late points can still fill gaps in client interpolation.
         for (auto pPlayer : m_world.GetPlayerManager())
         {
-            if (pPlayer == acMessage.pPlayer || !cellIdComponent.IsInRange(pPlayer->GetCellComponent(), characterComponent.IsDragon()))
+            if (pPlayer == acMessage.pPlayer || !cSnapshotCell.IsInRange(pPlayer->GetCellComponent(), characterComponent.IsDragon()))
                 continue;
 
             auto& relay = messages[pPlayer];

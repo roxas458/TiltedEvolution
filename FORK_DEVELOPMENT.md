@@ -60,3 +60,16 @@ All rows are **not run** at foundation creation. A passing build is not gameplay
 ## Next milestone: 0.2.0 Network Improvements
 
 Review transport and message ownership paths, collect a reproducible baseline, then isolate one observable regression. Add a targeted test for pure protocol/timing logic when possible. Keep changes small, backwards assumptions explicit, and use matching server/client binaries.
+
+
+## 0.2.0 — Network Improvements: canonical movement ordering
+
+The original server handler accepts unreliable movement snapshots in arrival order, overwriting canonical movement and cell data even for a duplicate or an older capture tick. This can leave stale actor state for spawn, ownership transfer and other server queries.
+
+The fork now tracks the latest accepted capture tick separately per actor and current server ownership epoch. Within an epoch, only strictly newer snapshots update canonical position, rotation, animation variables, direction and cell. A new epoch accepts its first sample even if the tick is lower. The initial server-generated spawn tick does not gate the first owner snapshot. The existing per-snapshot routing and unreliable/no-Nagle relay remain intact for client interpolation. No packet layout or engine hook is changed.
+
+The tracker uses the server's current epoch, not an epoch sent by the packet. Existing OwnerView checks reject a different sender; a packet delayed across a transfer away and back to the same sender is not distinguishable under the current wire format. This milestone does not solve that case, packet loss recovery, reconnect or NPC AI.
+
+Regression tests: Code/tests/movement_snapshot_order.cpp (five Catch2 sections). Run the existing TPTests target via the foundation validation script. A standalone C++20 assertion harness for the same dependency-free tracker passed locally; full TPTests, server/client compilation and gameplay remain unverified.
+
+Manual follow-up: repeat F02, F03 and F05 with a jittery/reordering connection using the existing network debug simulation; compare both clients' logs and server state around a cell change or ownership handoff. Also repeat with a stable connection. Do not claim in-game improvement until both pass.

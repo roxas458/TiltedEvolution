@@ -5,6 +5,7 @@
 #endif
 
 #include <Structs/AnimationVariables.h>
+#include <common/MovementSnapshotOrder.h>
 
 struct MovementComponent
 {
@@ -13,4 +14,5 @@ struct MovementComponent
     glm::vec3 Rotation;
     AnimationVariables Variables;
     float Direction;
+    MovementSnapshotOrder SnapshotOrder{};
 };
