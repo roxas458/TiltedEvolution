@@ -102,6 +102,7 @@ void PartyService::OnUpdate(const UpdateEvent& acEvent) noexcept
 void PartyService::OnDisconnected(const DisconnectedEvent& acEvent) noexcept
 {
     DestroyParty();
+    m_players.clear();
     m_invitations.clear();
     m_nextUpdate = 0;
 }

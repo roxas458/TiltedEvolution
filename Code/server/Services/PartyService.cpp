@@ -64,7 +64,9 @@ PartyService::Party* PartyService::GetPlayerParty(Player* const apPlayer) noexce
     auto& inviterPartyComponent = apPlayer->GetParty();
     if (inviterPartyComponent.JoinedPartyId)
     {
-        return &m_parties[*inviterPartyComponent.JoinedPartyId];
+        const auto it = m_parties.find(*inviterPartyComponent.JoinedPartyId);
+        if (it != m_parties.end())
+            return &it->second;
     }
 
     return nullptr;
@@ -79,14 +81,13 @@ void PartyService::OnUpdate(const UpdateEvent& acEvent) noexcept
     // Only expire once every 10 seconds
     m_nextInvitationExpire = cCurrentTick + 10000;
 
-    auto view = m_world.view<PartyComponent>();
-    for (auto entity : view)
+    for (auto* pPlayer : m_world.GetPlayerManager())
     {
-        auto& partyComponent = view.get<PartyComponent>(entity);
+        auto& partyComponent = pPlayer->GetParty();
         auto itor = std::begin(partyComponent.Invitations);
         while (itor != std::end(partyComponent.Invitations))
         {
-            if (itor->second < cCurrentTick)
+            if (itor->second <= cCurrentTick)
             {
                 itor = partyComponent.Invitations.erase(itor);
             }
@@ -299,8 +300,14 @@ void PartyService::OnPartyAcceptInvite(const PacketEvent<PartyAcceptInviteReques
         auto& selfPartyComponent = pSelf->GetParty();
 
         // Check if we have this invitation so people don't invite themselves
-        if (selfPartyComponent.Invitations.count(pInviter) == 0)
+        const auto invitation = selfPartyComponent.Invitations.find(pInviter);
+        if (invitation == selfPartyComponent.Invitations.end())
             return;
+        if (invitation->second <= GameServer::Get()->GetTick())
+        {
+            selfPartyComponent.Invitations.erase(invitation);
+            return;
+        }
 
         spdlog::debug("[PartyService]: Invite found, processing.");
         if (!inviterPartyComponent.JoinedPartyId) // Ensure inviter is in a party otherwise break
@@ -327,6 +334,7 @@ void PartyService::OnPartyAcceptInvite(const PacketEvent<PartyAcceptInviteReques
 
         party.Members.push_back(pSelf);
         selfPartyComponent.JoinedPartyId = partyId;
+        selfPartyComponent.Invitations.clear();
 
         spdlog::debug("[PartyService]: Added invitee to party, sending events");
         SendPartyJoinedEvent(party, pSelf);
@@ -341,6 +349,11 @@ void PartyService::OnPartyLeave(const PacketEvent<PartyLeaveRequest>& acPacket) 
 
 void PartyService::OnPlayerLeave(const PlayerLeaveEvent& acEvent) noexcept
 {
+    // Invitations contain Player pointers; erase them before PlayerManager destroys the player.
+    for (auto* pPlayer : m_world.GetPlayerManager())
+        pPlayer->GetParty().Invitations.erase(acEvent.pPlayer);
+    acEvent.pPlayer->GetParty().Invitations.clear();
+
     RemovePlayerFromParty(acEvent.pPlayer);
     BroadcastPlayerList(acEvent.pPlayer);
 }
@@ -354,10 +367,18 @@ void PartyService::RemovePlayerFromParty(Player* apPlayer) noexcept
     {
         auto id = *pPartyComponent->JoinedPartyId;
 
-        Party& party = m_parties[id];
+        const auto it = m_parties.find(id);
+        if (it == m_parties.end())
+        {
+            pPartyComponent->JoinedPartyId.reset();
+            return;
+        }
+        auto& party = it->second;
         auto& members = party.Members;
 
-        members.erase(std::find(std::begin(members), std::end(members), apPlayer));
+        const auto member = std::find(std::begin(members), std::end(members), apPlayer);
+        if (member != std::end(members))
+            members.erase(member);
 
         if (members.empty())
         {

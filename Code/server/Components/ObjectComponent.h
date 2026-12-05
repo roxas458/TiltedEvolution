@@ -16,4 +16,5 @@ struct ObjectComponent
 
     Player* pLastSender;
     LockData CurrentLockData{};
+    bool LockChanged{false};
 };

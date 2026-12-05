@@ -5,6 +5,9 @@
 #include <Components.h>
 
 #include <Events/PlayerLeaveCellEvent.h>
+#include <Events/UpdateEvent.h>
+#include <Setting.h>
+#include <limits>
 
 #include <Messages/ActivateRequest.h>
 #include <Messages/NotifyActivate.h>
@@ -15,14 +18,41 @@
 #include <Messages/ScriptAnimationRequest.h>
 #include <Messages/NotifyScriptAnimation.h>
 
+namespace
+{
+Console::Setting bRetainSessionLocks{"Gameplay:bRetainSessionLocks", "Retain changed static locks for ten minutes after a cell unloads (experimental)", false};
+
+bool IsStableObject(const GameId& acId, const GameId& acCell) noexcept
+{
+    return acId && acCell && acId.ModId != std::numeric_limits<uint32_t>::max()
+        && acCell.ModId != std::numeric_limits<uint32_t>::max();
+}
+}
+
 ObjectService::ObjectService(World& aWorld, entt::dispatcher& aDispatcher)
     : m_world(aWorld)
 {
+    m_updateConnection = aDispatcher.sink<UpdateEvent>().connect<&ObjectService::OnUpdate>(this);
     m_leaveCellConnection = aDispatcher.sink<PlayerLeaveCellEvent>().connect<&ObjectService::OnPlayerLeaveCellEvent>(this);
     m_assignObjectConnection = aDispatcher.sink<PacketEvent<AssignObjectsRequest>>().connect<&ObjectService::OnAssignObjectsRequest>(this);
     m_activateConnection = aDispatcher.sink<PacketEvent<ActivateRequest>>().connect<&ObjectService::OnActivate>(this);
     m_lockChangeConnection = aDispatcher.sink<PacketEvent<LockChangeRequest>>().connect<&ObjectService::OnLockChange>(this);
     m_scriptAnimationConnection = aDispatcher.sink<PacketEvent<ScriptAnimationRequest>>().connect<&ObjectService::OnScriptAnimationRequest>(this);
+}
+
+void ObjectService::OnUpdate(const UpdateEvent&) noexcept
+{
+    if (!bRetainSessionLocks)
+    {
+        m_recentLocks.Clear();
+        return;
+    }
+    const auto now = GameServer::Get()->GetTick();
+    if (now >= m_nextPrune)
+    {
+        m_recentLocks.Prune(now);
+        m_nextPrune = now + 10000;
+    }
 }
 
 // TODO(cosideci): the cell handling of objects need to be revamped.
@@ -36,7 +66,7 @@ void ObjectService::OnPlayerLeaveCellEvent(const PlayerLeaveCellEvent& acEvent) 
             return;
     }
 
-    auto objectView = m_world.view<ObjectComponent, CellIdComponent>();
+    auto objectView = m_world.view<ObjectComponent, CellIdComponent, FormIdComponent>();
     Vector<entt::entity> toDestroy;
 
     for (auto entity : objectView)
@@ -45,6 +75,11 @@ void ObjectService::OnPlayerLeaveCellEvent(const PlayerLeaveCellEvent& acEvent) 
 
         if (cellIdComponent.Cell != acEvent.OldCell)
             continue;
+
+        const auto& object = objectView.get<ObjectComponent>(entity);
+        const auto& id = objectView.get<FormIdComponent>(entity).Id;
+        if (bRetainSessionLocks && object.LockChanged && IsStableObject(id, cellIdComponent.Cell))
+            m_recentLocks.Put({cellIdComponent.Cell.LogFormat(), id.LogFormat()}, object.CurrentLockData, GameServer::Get()->GetTick());
 
         toDestroy.push_back(entity);
     }
@@ -62,6 +97,7 @@ void ObjectService::OnAssignObjectsRequest(const PacketEvent<AssignObjectsReques
     auto view = m_world.view<FormIdComponent, ObjectComponent, InventoryComponent>();
 
     AssignObjectsResponse response;
+    Vector<NotifyLockChange> restoredLocks;
 
     for (const ObjectData& object : acMessage.Packet.Objects)
     {
@@ -99,6 +135,20 @@ void ObjectService::OnAssignObjectsRequest(const PacketEvent<AssignObjectsReques
 
             auto& objectComponent = m_world.emplace<ObjectComponent>(cEntity, acMessage.pPlayer);
             objectComponent.CurrentLockData = object.CurrentLockData;
+            if (bRetainSessionLocks && IsStableObject(object.Id, object.CellId))
+            {
+                const auto retained = m_recentLocks.Take({object.CellId.LogFormat(), object.Id.LogFormat()}, GameServer::Get()->GetTick());
+                if (retained)
+                {
+                    objectComponent.CurrentLockData = *retained;
+                    objectComponent.LockChanged = true;
+                    NotifyLockChange notify;
+                    notify.Id = object.Id;
+                    notify.IsLocked = retained->IsLocked;
+                    notify.LockLevel = retained->LockLevel;
+                    restoredLocks.push_back(notify);
+                }
+            }
 
             m_world.emplace<CellIdComponent>(cEntity, object.CellId, object.WorldSpaceId, object.CurrentCoords);
             auto& inventoryComp = m_world.emplace<InventoryComponent>(cEntity);
@@ -115,6 +165,10 @@ void ObjectService::OnAssignObjectsRequest(const PacketEvent<AssignObjectsReques
 
     if (!response.Objects.empty())
         acMessage.pPlayer->Send(response);
+
+    // Keep the first-sender inventory path unchanged: only the lock is restored.
+    for (const auto& lock : restoredLocks)
+        acMessage.pPlayer->Send(lock);
 }
 
 void ObjectService::OnActivate(const PacketEvent<ActivateRequest>& acMessage) const noexcept
@@ -155,6 +209,7 @@ void ObjectService::OnLockChange(const PacketEvent<LockChangeRequest>& acMessage
         auto& objectComponent = objectView.get<ObjectComponent>(*iter);
         objectComponent.CurrentLockData.IsLocked = acMessage.Packet.IsLocked;
         objectComponent.CurrentLockData.LockLevel = acMessage.Packet.LockLevel;
+        objectComponent.LockChanged = true;
     }
 
     for (Player* pPlayer : m_world.GetPlayerManager())

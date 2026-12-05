@@ -110,7 +110,12 @@ bool ShouldSyncObject(const TESObjectREFR* apObject, const Set<const TESObjectRE
 
 void ObjectService::OnDisconnected(const DisconnectedEvent&) noexcept
 {
-    // TODO(cosideci): clear object components
+    // Object entities are network mappings, not game objects. Never reuse IDs from a previous connection.
+    const auto view = m_world.view<ObjectComponent>();
+    const Vector<entt::entity> stale(view.begin(), view.end());
+    for (auto entity : stale)
+        if (m_world.valid(entity))
+            m_world.destroy(entity);
 }
 
 void ObjectService::OnCellChange(const CellChangeEvent& acEvent) noexcept
@@ -119,6 +124,9 @@ void ObjectService::OnCellChange(const CellChangeEvent& acEvent) noexcept
         return;
 
     PlayerCharacter* pPlayer = PlayerCharacter::Get();
+    if (!pPlayer || !pPlayer->parentCell)
+        return;
+
     TESObjectCELL* pCell = pPlayer->parentCell;
 
     // Player homes should not be synced, so that chest contents,
@@ -202,7 +210,7 @@ void ObjectService::OnAssignObjectsResponse(const AssignObjectsResponse& acMessa
         if (objectData.IsSenderFirst)
             continue;
 
-        if (objectData.CurrentLockData != LockData{})
+        if (pObject->GetLock() || objectData.CurrentLockData != LockData{})
         {
             Lock* pLock = pObject->GetLock();
 
@@ -234,10 +242,13 @@ entt::entity ObjectService::CreateObjectEntity(const uint32_t acFormId, const ui
 {
     const auto view = m_world.view<FormIdComponent, ObjectComponent>();
 
-    auto it = std::find_if(view.begin(), view.end(), [acServerId, view](entt::entity entity) { return view.get<ObjectComponent>(entity).Id == acServerId; });
+    auto it = std::find_if(view.begin(), view.end(), [acFormId, view](entt::entity entity) { return view.get<FormIdComponent>(entity).Id == acFormId; });
 
     if (it != view.end())
+    {
+        m_world.get<ObjectComponent>(*it).Id = acServerId;
         return *it;
+    }
 
     entt::entity entity = m_world.create();
     spdlog::info("Created object entity, server id: {:X}, form id {:X}", acServerId, acFormId);

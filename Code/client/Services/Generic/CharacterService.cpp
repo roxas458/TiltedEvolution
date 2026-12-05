@@ -334,7 +334,7 @@ void CharacterService::OnConnected(const ConnectedEvent& acConnectedEvent) const
     }
 }
 
-void CharacterService::OnDisconnected(const DisconnectedEvent& acDisconnectedEvent) const noexcept
+void CharacterService::OnDisconnected(const DisconnectedEvent& acDisconnectedEvent) noexcept
 {
     auto remoteView = m_world.view<FormIdComponent, RemoteComponent>();
     for (auto entity : remoteView)
@@ -352,6 +352,9 @@ void CharacterService::OnDisconnected(const DisconnectedEvent& acDisconnectedEve
     }
 
     m_world.clear<WaitingForAssignmentComponent, LocalComponent, RemoteComponent>();
+    m_world.clear<WaitingFor3D, InterpolationComponent, RemoteAnimationComponent, LocalAnimationComponent,
+        FaceGenComponent, CacheComponent, PlayerComponent>();
+    m_weaponDrawUpdates.clear();
 
     for (const auto& [formId, pickFormId] : m_pendingLeveledConforms)
     {
