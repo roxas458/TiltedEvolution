@@ -83,7 +83,7 @@ void Inventory::Entry::Deserialize(TiltedPhoques::Buffer::Reader& aReader) noexc
 
 bool Inventory::operator==(const Inventory& acRhs) const noexcept
 {
-    return Entries == acRhs.Entries;
+    return Entries == acRhs.Entries && CurrentMagicEquipment == acRhs.CurrentMagicEquipment;
 }
 
 bool Inventory::operator!=(const Inventory& acRhs) const noexcept
@@ -162,28 +162,59 @@ void Inventory::AddOrRemoveEntry(const Entry& acEntry) noexcept
 
 void Inventory::UpdateEquipment(const Inventory& acNewInventory) noexcept
 {
-    while (true)
-    {
-        auto wornEntry = std::find_if(Entries.begin(), Entries.end(), [](auto& aEntry) { return aEntry.IsWorn(); });
-        if (wornEntry == Entries.end())
-            break;
+    if (this == &acNewInventory)
+        return;
 
-        wornEntry->ExtraWorn = wornEntry->ExtraWornLeft = false;
-    }
+    for (auto& entry : Entries)
+        entry.ExtraWorn = entry.ExtraWornLeft = false;
 
     for (const auto& newEntry : acNewInventory.Entries)
     {
-        if (!newEntry.IsWorn())
+        if (!newEntry.IsWorn() || newEntry.Count <= 0)
             continue;
 
-        auto entry = std::find_if(Entries.begin(), Entries.end(), [&newEntry](auto& aEntry) { return aEntry.BaseId == newEntry.BaseId; });
+        Entry requested = newEntry;
+        requested.ExtraWorn = requested.ExtraWornLeft = false;
+        int32_t remaining = requested.Count;
 
-        // This shouldn't happen
-        if (entry == Entries.end())
-            continue;
+        // Match distinct inventory stacks by their existing metadata, ignoring worn flags.
+        // Consume each available stack only once and never create additional items.
+        while (remaining > 0)
+        {
+            const auto matches = [&requested](const Entry& acEntry)
+            {
+                return !acEntry.IsWorn() && acEntry.Count > 0 && acEntry.CanBeMerged(requested);
+            };
 
-        entry->ExtraWorn = newEntry.ExtraWorn;
-        entry->ExtraWornLeft = newEntry.ExtraWornLeft;
+            // Prefer a whole stack to avoid needless fragmentation across repeated updates.
+            auto it = std::find_if(Entries.begin(), Entries.end(), [&matches, remaining](const Entry& acEntry)
+            {
+                return matches(acEntry) && acEntry.Count == remaining;
+            });
+            if (it == Entries.end())
+                it = std::find_if(Entries.begin(), Entries.end(), matches);
+
+            if (it == Entries.end())
+                break;
+
+            const int32_t cCount = std::min(it->Count, remaining);
+            remaining -= cCount;
+
+            if (it->Count == cCount)
+            {
+                it->ExtraWorn = newEntry.ExtraWorn;
+                it->ExtraWornLeft = newEntry.ExtraWornLeft;
+            }
+            else
+            {
+                Entry equipped = *it;
+                equipped.Count = cCount;
+                equipped.ExtraWorn = newEntry.ExtraWorn;
+                equipped.ExtraWornLeft = newEntry.ExtraWornLeft;
+                it->Count -= cCount;
+                Entries.push_back(std::move(equipped));
+            }
+        }
     }
 
     CurrentMagicEquipment = acNewInventory.CurrentMagicEquipment;

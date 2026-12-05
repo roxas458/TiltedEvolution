@@ -2053,6 +2053,10 @@ void CharacterService::RunRemoteUpdates() noexcept
         const auto& inventoryEntries = waitingFor3D.SpawnRequest.InventoryContent.Entries;
         for (const auto& change : waitingFor3D.PendingEquipmentChanges)
         {
+            // A handoff can invalidate queued equipment changes before the actor's 3D loads.
+            if (change.OwnershipEpoch != waitingFor3D.SpawnRequest.OwnershipEpoch)
+                continue;
+
             // Items removed again before the 3D loaded are gone from the inventory, don't equip them back
             const bool isInventoryItem = !change.IsSpell && !change.IsShout;
             if (isInventoryItem && std::none_of(inventoryEntries.begin(), inventoryEntries.end(), [&change](const auto& acEntry) { return acEntry.BaseId == change.ItemId && acEntry.Count > 0; }))

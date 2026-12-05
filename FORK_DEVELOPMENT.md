@@ -95,3 +95,14 @@ The server replay cache now records only events accepted by its existing script 
 This does not reconstruct the full animation graph on an ordinary ownership transfer. Pending actions discarded during a handoff may need canonical replay support in a later milestone. No engine hook, furniture mapping, event ID conversion, or AI behavior was changed. Do not claim that sitting/sleeping is fixed without in-game evidence.
 
 Updated the two existing action-message round-trip cases with different actor generations and added a batch equality test. No native build or TPTests run was performed. Rebuild all clients and the server from the same commit because the action wire format changed again. Manual follow-up: compare F02/F03/F05 with a seated NPC, idle exit, sleep and furniture transitions; verify late join replay, missed-transfer spawn recovery, and A -> B -> A under latency. Check for dropped transitions as well as stale actions.
+
+
+## 0.5.0 — Equipment Synchronization: canonical worn stacks
+
+The server's Inventory::UpdateEquipment previously selected the first entry with the same base ID and overwrote its worn flags even for a second item of that ID. It now matches unused positive-count stacks using the existing extra-data comparison with worn flags cleared, splits stacks as needed, and preserves counts. It prefers a whole matching stack. Unmatched metadata is deliberately not guessed, and missing items are not fabricated; an owner inventory snapshot is still required to reconcile missing or stale extra data.
+
+Inventory equality now includes magic equipment, and deserializing a full MagicEquipment snapshot clears absent slots. This is data-layer behavior only, not a change to the engine's SetMagicEquipment behavior. The client also avoids a null actor dereference during periodic weapon-state polling and rejects queued equipment events from a different epoch when applying pending 3D state.
+
+No packet layout or engine hook changed in this milestone. Full game inventory snapshot repair, queued events across missed transfers, torch attachment/light rendering, armor slot conflicts and magic unequip behavior remain unverified. In particular, the network change does not guarantee torch lighting or visual attachment. Verify with two matching clients: equip/unequip torch and shield, two copies of the same item, armor, spell/shout, and late join or cell transition. Include both the visible model and inventory counts in the observations.
+
+Added four equipment stack regression sections and one magic equality/deserialization test. Native compilation and TPTests have not been run.

@@ -36,6 +36,11 @@ void MagicEquipment::Serialize(TiltedPhoques::Buffer::Writer& aWriter) const noe
 
 void MagicEquipment::Deserialize(TiltedPhoques::Buffer::Reader& aReader) noexcept
 {
+    // Absent slots in a full snapshot explicitly mean unequipped.
+    LeftHandSpell = {};
+    RightHandSpell = {};
+    Shout = {};
+
     bool isLeftSpellSet = Serialization::ReadBool(aReader);
     bool isRightSpellSet = Serialization::ReadBool(aReader);
     bool isShoutSet = Serialization::ReadBool(aReader);

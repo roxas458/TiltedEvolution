@@ -677,3 +677,100 @@ TEST_CASE("Animation batches include ownership in equality", "[encoding.action_e
     second.OwnershipEpoch = 1;
     REQUIRE(first == second);
 }
+
+
+TEST_CASE("Equipment snapshots preserve distinct inventory stacks", "[encoding.equipment]")
+{
+    Inventory::Entry item;
+    item.BaseId.BaseId = 42;
+    item.Count = 3;
+
+    Inventory current;
+    current.Entries = {item};
+    Inventory::Entry left = item;
+    left.Count = 1;
+    left.ExtraWornLeft = true;
+    Inventory::Entry right = item;
+    right.Count = 1;
+    right.ExtraWorn = true;
+
+    SECTION("Separate hands do not overwrite each other or duplicate items")
+    {
+        Inventory snapshot;
+        snapshot.Entries = {left, right};
+        current.UpdateEquipment(snapshot);
+        for (int i = 0; i < 3; ++i)
+            current.UpdateEquipment(snapshot);
+
+        int32_t total = 0;
+        int32_t leftCount = 0;
+        int32_t rightCount = 0;
+        for (const auto& entry : current.Entries)
+        {
+            total += entry.Count;
+            if (entry.ExtraWornLeft)
+                leftCount += entry.Count;
+            if (entry.ExtraWorn)
+                rightCount += entry.Count;
+        }
+        REQUIRE(total == 3);
+        REQUIRE(leftCount == 1);
+        REQUIRE(rightCount == 1);
+    }
+
+    SECTION("Matching uses existing extra data instead of just the base id")
+    {
+        current.Entries[0].ExtraHealth = 1.5f;
+        current.Entries.push_back(item);
+        Inventory snapshot;
+        snapshot.Entries = {right};
+        current.UpdateEquipment(snapshot);
+        REQUIRE_FALSE(current.Entries[0].IsWorn());
+        REQUIRE(std::any_of(current.Entries.begin(), current.Entries.end(), [](const auto& entry)
+        {
+            return entry.ExtraWorn && entry.ExtraHealth == 0.f && entry.Count == 1;
+        }));
+    }
+
+    SECTION("Unknown or oversized equipment does not create items")
+    {
+        Inventory snapshot;
+        right.Count = 9;
+        auto unknown = left;
+        unknown.BaseId.BaseId = 43;
+        snapshot.Entries = {right, unknown};
+        current.UpdateEquipment(snapshot);
+        REQUIRE(current.Entries.size() == 1);
+        REQUIRE(current.Entries[0].Count == 3);
+        REQUIRE(current.Entries[0].ExtraWorn);
+    }
+
+    SECTION("Empty snapshot clears worn flags")
+    {
+        Inventory snapshot;
+        snapshot.Entries = {left};
+        current.UpdateEquipment(snapshot);
+        current.UpdateEquipment(Inventory{});
+        REQUIRE(std::none_of(current.Entries.begin(), current.Entries.end(), [](const auto& entry)
+        {
+            return entry.IsWorn();
+        }));
+    }
+}
+
+TEST_CASE("Magic equipment is included in inventory equality and clears absent slots", "[encoding.equipment]")
+{
+    Inventory empty;
+    Inventory equipped;
+    equipped.CurrentMagicEquipment.LeftHandSpell.BaseId = 1;
+    equipped.CurrentMagicEquipment.RightHandSpell.BaseId = 2;
+    equipped.CurrentMagicEquipment.Shout.BaseId = 3;
+    REQUIRE(empty != equipped);
+
+    Buffer buff(1000);
+    Buffer::Writer writer(&buff);
+    empty.CurrentMagicEquipment.Serialize(writer);
+    Buffer::Reader reader(&buff);
+    equipped.CurrentMagicEquipment.Deserialize(reader);
+    REQUIRE(empty == equipped);
+}
