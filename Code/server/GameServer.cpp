@@ -18,6 +18,7 @@
 #include <Messages/NotifySettingsChange.h>
 #include <console/ConsoleRegistry.h>
 #include <resources/ResourceCollection.h>
+#include <algorithm>
 
 constexpr size_t kMaxServerNameLength = 128u;
 
@@ -610,19 +611,24 @@ void GameServer::OnDisconnection(const ConnectionId_t aConnectionId, EDisconnect
         notify.Username = pPlayer->GetUsername();
         SendToPlayers(notify);
 
-        entt::entity playerCharacter = pPlayer->GetCharacter().value_or(static_cast<entt::entity>(0));
+        const auto playerCharacter = pPlayer->GetCharacter();
 
         // Cleanup all entities that we own
         auto ownerView = m_pWorld->view<OwnerComponent>();
         for (auto entity : ownerView)
         {
-            if (entity == playerCharacter)
+            auto& ownerComponent = ownerView.get<OwnerComponent>(entity);
+
+            // Never retain a disconnected player's address in other actors' handoff exclusion lists.
+            auto& invalidOwners = ownerComponent.InvalidOwners;
+            invalidOwners.erase(std::remove(invalidOwners.begin(), invalidOwners.end(), pPlayer), invalidOwners.end());
+
+            if (playerCharacter && entity == *playerCharacter)
             {
                 m_pWorld->GetDispatcher().enqueue(CharacterRemoveEvent(World::ToInteger(entity)));
                 continue;
             }
 
-            const auto& [ownerComponent] = ownerView.get(entity);
             if (ownerComponent.GetOwner() == pPlayer)
             {
                 m_pWorld->GetDispatcher().enqueue(OwnershipTransferEvent(entity));

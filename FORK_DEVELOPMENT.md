@@ -148,3 +148,14 @@ Release gate: Windows packages built and tests passing, then two matching client
 ## 0.9.1 — Windows validation hotfix
 
 The first Windows 1.6.1170 CI job reached native compilation and failed in PartyService.cpp with MSVC C2440, C2663, C3490 and C2678. TiltedPhoques::Map uses hopscotch-map iterators, whose dereference is read-only; use a non-const iterator and its mutable value() accessor (as in PlayerManager.cpp). Keep the existing missing-party checks; do not reinsert absent parties. The corrected build and full TPTests must still pass before packaging. See Actions run 47502995004, job 145620981833.
+
+
+## 0.9.2 — Multiplayer alpha baseline
+
+Windows CI run 47504730342 succeeded for both supported runtime configurations at commit 6903996e3df24bd2ca232ab469836df2eff551c9. TPTests reported 3033 assertions in 14 test cases on each build. Both playable archives were uploaded. The fork owner subsequently reported that the game works; individual F01–F08 outcomes, runtime and session duration were not supplied. Preserve this commit as the known build/initial gameplay baseline. No separate alpha code changes.
+
+## 0.9.3 — Multiplayer Bug Fixes
+
+Source audit identified three remaining edge cases, not bugs independently reproduced by the tester. A connection leaving before character assignment no longer treats entity zero as its player character. Disconnect cleanup also removes that player's pointer from all actor ownership exclusion lists. Party leaders can remove only members of their own party; removed members remain listed as connected players. OwnerView skips foreign-owned entities even at begin(), consistent with its increment and find operations.
+
+No packet-format changes, new engine hooks, or gameplay tuning. The validated 0.9.1 commit remains available; this patch requires a new matching client/server build because of the existing commit handshake. The experimental lock-retention setting remains off by default. Full native builds/tests and multiplayer retest for this commit are pending. Manual checks: disconnect before spawn, repeated reconnect and NPC ownership transfer; two independent parties with auto-join disabled, then remove and reinvite a member; repeat the previous gameplay smoke test. Do not mark the release candidate validated before those checks.

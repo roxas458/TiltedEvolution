@@ -176,7 +176,7 @@ void PartyService::OnPartyKick(const PacketEvent<PartyKickRequest>& acPacket) no
     Player* const player = acPacket.pPlayer;
     Player* const pKick = m_world.GetPlayerManager().GetById(message.PartyMemberPlayerId);
 
-    spdlog::debug("[PartyService]: Received request to change party leader to {}", message.PartyMemberPlayerId);
+    spdlog::debug("[PartyService]: Received request to remove party member {}", message.PartyMemberPlayerId);
 
     if (!pKick)
     {
@@ -184,17 +184,19 @@ void PartyService::OnPartyKick(const PacketEvent<PartyKickRequest>& acPacket) no
         return;
     }
 
-    auto& inviterPartyComponent = player->GetParty();
-    if (inviterPartyComponent.JoinedPartyId) // Ensure not in party
-    {
-        Party& party = m_parties[*inviterPartyComponent.JoinedPartyId];
-        if (party.LeaderPlayerId == player->GetId())
-        {
-            spdlog::debug("[PartyService]: Kicking player {} from party", pKick->GetId());
-            RemovePlayerFromParty(pKick);
-            BroadcastPlayerList(pKick);
-        }
-    }
+    const auto* pParty = GetPlayerParty(player);
+    if (!pParty || pParty->LeaderPlayerId != player->GetId())
+        return;
+
+    // Party leadership grants no authority over players in other parties.
+    if (pKick->GetParty().JoinedPartyId != player->GetParty().JoinedPartyId ||
+        std::find(pParty->Members.begin(), pParty->Members.end(), pKick) == pParty->Members.end())
+        return;
+
+    spdlog::debug("[PartyService]: Kicking player {} from party", pKick->GetId());
+    RemovePlayerFromParty(pKick);
+    // The removed player is still connected and should remain visible in the server player list.
+    BroadcastPlayerList();
 }
 
 void PartyService::OnPlayerJoin(const PlayerJoinEvent& acEvent) noexcept

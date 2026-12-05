@@ -78,7 +78,12 @@ template <class... T> decltype(auto) OwnerView<T...>::find(entt::entity aEntity)
 
 template <class... T> decltype(auto) OwnerView<T...>::begin() const
 {
-    return iterator(m_pPlayer, std::begin(m_view), std::end(m_view), m_view);
+    auto it = std::begin(m_view);
+    const auto endIt = std::end(m_view);
+    while (it != endIt && m_view.template get<OwnerComponent>(*it).GetOwner() != m_pPlayer)
+        ++it;
+
+    return iterator(m_pPlayer, it, endIt, m_view);
 }
 
 template <class... T> decltype(auto) OwnerView<T...>::end() const
