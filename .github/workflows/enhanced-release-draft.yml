@@ -1,0 +1,101 @@
+name: Prepare Enhanced 1.0.0 draft
+on:
+  push:
+    branches:
+      - release-enhanced-1.0.0
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: enhanced-1.0.0-draft
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.repository == 'roxas458/TiltedEvolution' && github.ref == 'refs/heads/release-enhanced-1.0.0'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 0a754cd7b8887a704aa2968e5388e5d4c7513973
+      VALIDATION_RUN: '47510908287'
+      RELEASE_TAG: enhanced-v1.0.0
+    steps:
+      - name: Checkout release preparation
+        uses: actions/checkout@v7
+        with:
+          path: release-preparation
+          persist-credentials: false
+
+      - name: Checkout exact validated source and submodules
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: validated-source
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Confirm validated build and absence of an existing release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run view "$VALIDATION_RUN" --json headSha,status,conclusion |
+            jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .status == "completed" and .conclusion == "success"'
+          test "$(git -C validated-source rev-parse HEAD)" = "$SOURCE_SHA"
+          if git -C validated-source submodule status --recursive | grep -Eq '^[-+U]'; then
+            echo "Submodule state differs from the validated commit" >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it" >&2
+            exit 1
+          fi
+
+      - name: Download and verify the four validated archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          download() {
+            local id="$1" original="$2" expected="$3" dest="$4"
+            local raw
+            raw="$(mktemp)"
+            curl --fail --silent --show-error --location \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$GH_REPO/actions/artifacts/$id/zip" -o "$raw"
+            if printf '%s  %s\n' "$expected" "$raw" | sha256sum --check --status; then
+              mv "$raw" "$dest"
+            else
+              unzip -p "$raw" "$original" > "$dest"
+              rm "$raw"
+            fi
+            printf '%s  %s\n' "$expected" "$dest" | sha256sum --check
+            unzip -tq "$dest"
+          }
+          download 15928763917 SkyrimTogether-1.8.4-35-g0a754cd7-windows-x64.zip 825355f8d818464158cd33f03f05dab0bb0b8f1faa6e563646f9da374d2280e0 release-assets/SkyrimTogether-Enhanced-1.0.0-windows-x64.zip
+          download 15929177668 SkyrimTogether-1.8.4-35-g0a754cd7-windows-x64-sse1.6.1170.zip bf6114d6335bcc60439f5f3454814bc78df16403329a5c8d291b437c4676cc48 release-assets/SkyrimTogether-Enhanced-1.0.0-windows-x64-sse1.6.1170.zip
+          download 15928479881 SkyrimTogether-1.8.4-35-g0a754cd7-windows-x64-debug-symbols.zip e8950ea60f4b3b3fccaf5d76ca4526d4b4203dbb50e9fd3bf9cad20f9e84acc8 release-assets/SkyrimTogether-Enhanced-1.0.0-windows-x64-debug-symbols.zip
+          download 15929197654 SkyrimTogether-1.8.4-35-g0a754cd7-windows-x64-sse1.6.1170-debug-symbols.zip d0abca5097c32f9cac9164f939425b982caaf9270e6289da40e9874e66fc5c22 release-assets/SkyrimTogether-Enhanced-1.0.0-windows-x64-sse1.6.1170-debug-symbols.zip
+
+      - name: Archive corresponding source and calculate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar --exclude=.git --exclude='*/.git' -czf release-assets/SkyrimTogether-Enhanced-1.0.0-source.tar.gz -C validated-source .
+          gzip -t release-assets/SkyrimTogether-Enhanced-1.0.0-source.tar.gz
+          (cd release-assets && sha256sum *.zip *.tar.gz > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+
+      - name: Create draft prerelease with validated assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" release-assets/* \
+            --target "$SOURCE_SHA" \
+            --title "Skyrim Together Reborn — Enhanced 1.0.0 (Preview)" \
+            --notes-file release-preparation/ENHANCED_RELEASE_1.0.0.md \
+            --draft --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --json url,isDraft,isPrerelease,tagName,assets
