@@ -123,6 +123,9 @@ void WeatherService::OnPartyLeftEvent(const PartyLeftEvent& acEvent) noexcept
 // TODO: OnPlayerComponentAdded() instead? Does PlayerComponent exist already by then?
 void WeatherService::OnWaitingFor3DRemoved(entt::registry& aRegistry, entt::entity aEntity) noexcept
 {
+    if (!m_transport.IsConnected())
+        return;
+
     const auto* pPlayerComponent = m_world.try_get<PlayerComponent>(aEntity);
     if (!pPlayerComponent)
         return;
@@ -137,6 +140,9 @@ void WeatherService::OnWaitingFor3DRemoved(entt::registry& aRegistry, entt::enti
 
 void WeatherService::OnPlayerComponentRemoved(entt::registry& aRegistry, entt::entity aEntity) noexcept
 {
+    if (!m_transport.IsConnected())
+        return;
+
     const auto& playerComponent = m_world.get<PlayerComponent>(aEntity);
 
     const auto& partyService = m_world.GetPartyService();

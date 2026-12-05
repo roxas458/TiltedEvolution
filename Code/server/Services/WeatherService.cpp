@@ -24,14 +24,16 @@ void WeatherService::OnWeatherChange(const PacketEvent<RequestWeatherChange>& ac
     if (!pParty || pParty->LeaderPlayerId != acMessage.pPlayer->GetId() || !notify.Id)
         return;
 
+    // The leader may announce weather before its character assignment has completed.
+    // Keep that authorized weather for later requests, but relay only with a valid origin.
+    pParty->CachedWeather = notify.Id;
+
     if (!acMessage.pPlayer->GetCharacter())
         return;
 
     const auto origin = *acMessage.pPlayer->GetCharacter();
     if (!m_world.valid(origin) || !m_world.all_of<CellIdComponent>(origin))
         return;
-
-    pParty->CachedWeather = notify.Id;
 
     GameServer::Get()->SendToPartyInRange(notify, acMessage.pPlayer->GetParty(), origin, acMessage.pPlayer);
 }

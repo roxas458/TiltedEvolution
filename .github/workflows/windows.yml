@@ -86,6 +86,9 @@ jobs:
           xmake -y
           echo "STR_BUILD_DIR=build/windows/${{ matrix.arch }}/${BUILD_MODE}/" >> "$GITHUB_ENV"
 
+      - name: Run native regression tests
+        run: xmake run TPTests
+
       # Create distrib
       - name: Output distrib binaries via xmake
         run: |

@@ -163,7 +163,8 @@ void ObjectService::OnCellChange(const CellChangeEvent& acEvent) noexcept
     {
         if (!ShouldSyncObject(pObject, playerStashContainers))
         {
-            spdlog::warn("Excluding sync for {:X}", pObject->formID);
+            if (pObject)
+                spdlog::warn("Excluding sync for {:X}", pObject->formID);
             continue;
         }
 
@@ -183,6 +184,9 @@ void ObjectService::OnCellChange(const CellChangeEvent& acEvent) noexcept
             objectData.CurrentLockData.IsLocked = pLock->IsLocked();
             objectData.CurrentLockData.LockLevel = pLock->lockLevel;
         }
+
+        if (!pObject->baseForm)
+            continue;
 
         if (pObject->baseForm->formType == FormType::Container)
             objectData.CurrentInventory = pObject->GetInventory();
@@ -204,6 +208,9 @@ void ObjectService::OnAssignObjectsResponse(const AssignObjectsResponse& acMessa
             spdlog::error("Object not found for form id {:X}", objectData.Id);
             continue;
         }
+
+        if (!pObject->baseForm)
+            continue;
 
         CreateObjectEntity(pObject->formID, objectData.ServerId);
 
@@ -240,7 +247,16 @@ void ObjectService::OnAssignObjectsResponse(const AssignObjectsResponse& acMessa
 
 entt::entity ObjectService::CreateObjectEntity(const uint32_t acFormId, const uint32_t acServerId) noexcept
 {
+    // A server entity ID can be recycled after the old object unloads.
     const auto view = m_world.view<FormIdComponent, ObjectComponent>();
+    Vector<entt::entity> conflicting;
+    for (auto entity : view)
+    {
+        if (view.get<ObjectComponent>(entity).Id == acServerId && view.get<FormIdComponent>(entity).Id != acFormId)
+            conflicting.push_back(entity);
+    }
+    for (auto entity : conflicting)
+        m_world.destroy(entity);
 
     auto it = std::find_if(view.begin(), view.end(), [acFormId, view](entt::entity entity) { return view.get<FormIdComponent>(entity).Id == acFormId; });
 

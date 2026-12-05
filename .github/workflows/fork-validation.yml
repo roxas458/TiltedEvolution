@@ -1,0 +1,26 @@
+name: Fork validation
+
+on:
+  push:
+    branches:
+      - enhanced-dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        skyrim-version: ['latest', '1.6.1170']
+    uses: ./.github/workflows/windows.yml
+    with:
+      build-mode: releasedbg
+      skyrim-version: ${{ matrix.skyrim-version }}
+      upload-build-for-next-job: true

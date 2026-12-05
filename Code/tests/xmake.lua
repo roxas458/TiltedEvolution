@@ -1,4 +1,6 @@
 
+add_requires("catch2 v2.13.10", {configs = {main = false}})
+
 target("TPTests")
     set_kind("binary")
     set_group("Tests")

@@ -302,6 +302,9 @@ void CharacterService::OnActorRemoved(const ActorRemovedEvent& acEvent) noexcept
 
 void CharacterService::OnUpdate(const UpdateEvent& acUpdateEvent) noexcept
 {
+    if (!m_transport.IsConnected())
+        return;
+
     RunSpawnUpdates();
     RunLocalUpdates();
     RunFactionsUpdates();
@@ -336,12 +339,15 @@ void CharacterService::OnConnected(const ConnectedEvent& acConnectedEvent) const
 
 void CharacterService::OnDisconnected(const DisconnectedEvent& acDisconnectedEvent) noexcept
 {
-    auto remoteView = m_world.view<FormIdComponent, RemoteComponent>();
+    const auto remoteView = m_world.view<FormIdComponent, RemoteComponent>();
+    // Deleting an actor may synchronously remove ECS components. Copy form IDs before touching game objects.
+    Vector<uint32_t> remoteForms;
     for (auto entity : remoteView)
-    {
-        auto& formIdComponent = remoteView.get<FormIdComponent>(entity);
+        remoteForms.push_back(remoteView.get<FormIdComponent>(entity).Id);
 
-        auto pActor = Cast<Actor>(TESForm::GetById(formIdComponent.Id));
+    for (const auto formId : remoteForms)
+    {
+        auto pActor = Cast<Actor>(TESForm::GetById(formId));
         if (!pActor)
             continue;
 
@@ -353,7 +359,7 @@ void CharacterService::OnDisconnected(const DisconnectedEvent& acDisconnectedEve
 
     m_world.clear<WaitingForAssignmentComponent, LocalComponent, RemoteComponent>();
     m_world.clear<WaitingFor3D, InterpolationComponent, RemoteAnimationComponent, LocalAnimationComponent,
-        FaceGenComponent, CacheComponent, PlayerComponent>();
+        FaceGenComponent, CacheComponent, PlayerComponent, EarlyAnimationBufferComponent>();
     m_weaponDrawUpdates.clear();
 
     for (const auto& [formId, pickFormId] : m_pendingLeveledConforms)
