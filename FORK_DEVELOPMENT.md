@@ -106,3 +106,12 @@ Inventory equality now includes magic equipment, and deserializing a full MagicE
 No packet layout or engine hook changed in this milestone. Full game inventory snapshot repair, queued events across missed transfers, torch attachment/light rendering, armor slot conflicts and magic unequip behavior remain unverified. In particular, the network change does not guarantee torch lighting or visual attachment. Verify with two matching clients: equip/unequip torch and shield, two copies of the same item, armor, spell/shout, and late join or cell transition. Include both the visible model and inventory counts in the observations.
 
 Added four equipment stack regression sections and one magic equality/deserialization test. Native compilation and TPTests have not been run.
+
+
+## 0.6.0 — Quest & Dialogue: party lifecycle deduplication
+
+The server keeps a per-party, per-quest relay state. Duplicate starts no longer erase the stage history, duplicate stops are suppressed, and a real stop clears history so a later run can relay stages again. A stage arriving before the start is retained. Distinct stage numbers remain valid even if they arrive in descending numeric order; the individual server quest log keeps the highest stage while the quest is active. Invalid quest IDs/statuses are ignored, and clients reject quest updates outside a party or for locally excluded quests.
+
+Dialogue and subtitle relays now require an existing NPC with character, owner and cell components. The current owner or a nearby non-owner may speak for it, preserving the existing player-dialogue-menu behavior. This is a server-side eligibility check; no scene engine hooks, raw topic mapping or voice playback were modified.
+
+The protocol has no quest run ID, so a delayed stop or stage from a previous run can still be ambiguous. This is not a full quest persistence or reconnect solution, and no new scene replay logic is included. Wire formats are unchanged. Added five pure lifecycle test sections to TPTests; native compilation and TPTests remain unverified. In-game follow-up: start, duplicate start, distinct stages, stop/restart, two party members progressing at once, NPC dialogue initiated by a nearby guest, and scenes with delayed lines. Use disposable saves.

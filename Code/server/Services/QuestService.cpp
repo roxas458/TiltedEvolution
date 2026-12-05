@@ -23,6 +23,8 @@ QuestService::QuestService(World& aWorld, entt::dispatcher& aDispatcher)
 void QuestService::OnQuestChanges(const PacketEvent<RequestQuestUpdate>& acMessage) noexcept
 {
     const auto& message = acMessage.Packet;
+    if (!message.Id || message.Status > RequestQuestUpdate::Stopped)
+        return;
 
     auto* pPlayer = acMessage.pPlayer;
 
@@ -73,7 +75,7 @@ void QuestService::OnQuestChanges(const PacketEvent<RequestQuestUpdate>& acMessa
 
             auto& record = *questIt;
             record.Id = message.Id;
-            record.Stage = message.Stage;
+            record.Stage = std::max(record.Stage, message.Stage);
 
             notify.Status = NotifyQuestUpdate::StageUpdate;
         }
@@ -95,19 +97,22 @@ void QuestService::OnQuestChanges(const PacketEvent<RequestQuestUpdate>& acMessa
     if (!pParty)
         return;
 
-    // Party members' scripts often reach the same stage on their own, only relay it once
-    if (message.Status == RequestQuestUpdate::StageUpdate)
+    // Keep party-wide stage history through duplicate starts; only a new stop clears it.
+    auto& relayState = pParty->QuestRelayStates[message.Id];
+    bool accepted = false;
+    switch (message.Status)
     {
-        if (!pParty->QuestStages[message.Id].insert(message.Stage).second)
-        {
-            spdlog::debug("Dropped duplicate quest stage from player {}, quest: {:X}, stage: {}", pPlayer->GetId(), message.Id.LogFormat(), message.Stage);
-            return;
-        }
+    case RequestQuestUpdate::Started: accepted = relayState.AcceptStart(); break;
+    case RequestQuestUpdate::StageUpdate: accepted = relayState.AcceptStage(message.Stage); break;
+    case RequestQuestUpdate::Stopped: accepted = relayState.AcceptStop(); break;
+    default: return;
     }
-    else
+
+    if (!accepted)
     {
-        // A started quest has run none of its stages yet, a stopped one may run them again when restarted
-        pParty->QuestStages.erase(message.Id);
+        spdlog::debug("Dropped duplicate quest update from player {}, quest: {:X}, stage: {}, status: {}",
+            pPlayer->GetId(), message.Id.LogFormat(), message.Stage, message.Status);
+        return;
     }
 
     GameServer::Get()->SendToParty(notify, partyComponent, acMessage.GetSender());

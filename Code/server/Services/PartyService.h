@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Events/PacketEvent.h>
+#include <common/QuestRelayState.h>
 
 struct World;
 struct UpdateEvent;
@@ -24,8 +25,8 @@ struct PartyService
         uint32_t LeaderPlayerId;
         Vector<Player*> Members;
         GameId CachedWeather{};
-        // Stages each quest reached since it started, as relayed to the party
-        Map<GameId, TiltedPhoques::Set<uint16_t>> QuestStages{};
+        // Lifecycle and distinct stages relayed per quest in this party.
+        Map<GameId, QuestRelayState> QuestRelayStates{};
     };
 
     PartyService(World& aWorld, entt::dispatcher& aDispatcher) noexcept;

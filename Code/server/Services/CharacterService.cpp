@@ -623,9 +623,28 @@ void CharacterService::OnSyncExperienceRequest(const PacketEvent<SyncExperienceR
     GameServer::Get()->SendToParty(notify, partyComponent, acMessage.GetSender());
 }
 
+// Dialogue menu interactions can originate from a nearby non-owner. Keep that path available.
+static bool CanRelayNpcLine(World& aWorld, entt::entity aEntity, Player* apSender) noexcept
+{
+    if (!apSender || !aWorld.valid(aEntity))
+        return false;
+
+    const auto* pCharacter = aWorld.try_get<CharacterComponent>(aEntity);
+    const auto* pOwner = aWorld.try_get<OwnerComponent>(aEntity);
+    const auto* pCell = aWorld.try_get<CellIdComponent>(aEntity);
+    if (!pCharacter || !pOwner || !pCell || pCharacter->IsPlayer())
+        return false;
+
+    return pOwner->GetOwner() == apSender || pCell->IsInRange(apSender->GetCellComponent(), pCharacter->IsDragon());
+}
+
 void CharacterService::OnDialogueRequest(const PacketEvent<DialogueRequest>& acMessage) const noexcept
 {
     auto& message = acMessage.Packet;
+
+    const entt::entity cEntity = static_cast<entt::entity>(message.ServerId);
+    if (!CanRelayNpcLine(m_world, cEntity, acMessage.GetSender()))
+        return;
 
     NotifyDialogue notify{};
     notify.ServerId = message.ServerId;
@@ -633,7 +652,6 @@ void CharacterService::OnDialogueRequest(const PacketEvent<DialogueRequest>& acM
     notify.SceneId = message.SceneId;
     notify.ScenePhase = message.ScenePhase;
 
-    const entt::entity cEntity = static_cast<entt::entity>(message.ServerId);
     if (!GameServer::Get()->SendToPlayersInRange(notify, cEntity, acMessage.GetSender()))
         spdlog::error("{}: SendToPlayersInRange failed", __FUNCTION__);
 }
@@ -642,13 +660,16 @@ void CharacterService::OnSubtitleRequest(const PacketEvent<SubtitleRequest>& acM
 {
     auto& message = acMessage.Packet;
 
+    const entt::entity cEntity = static_cast<entt::entity>(message.ServerId);
+    if (!CanRelayNpcLine(m_world, cEntity, acMessage.GetSender()))
+        return;
+
     NotifySubtitle notify{};
     notify.ServerId = message.ServerId;
     notify.Text = message.Text;
     notify.SceneId = message.SceneId;
     notify.ScenePhase = message.ScenePhase;
 
-    const entt::entity cEntity = static_cast<entt::entity>(message.ServerId);
     if (!GameServer::Get()->SendToPlayersInRange(notify, cEntity, acMessage.GetSender()))
         spdlog::error("{}: SendToPlayersInRange failed", __FUNCTION__);
 }
