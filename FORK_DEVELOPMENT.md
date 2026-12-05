@@ -1,0 +1,62 @@
+# Skyrim Together Reborn — fork development foundation (0.1.0)
+
+This is an unofficial development branch of TiltedEvolution. The upstream project name, GPL-3.0-or-later license, credits and original build/versioning remain unchanged. Fork milestone numbers are planning labels, not game runtime versions or network protocol IDs.
+
+## Baseline
+
+- Upstream branch snapshot: `dev`, commit `13ff0b5a934bf3016c8c898d9a019aa04e5c1fb0`.
+- Fork development branch: `enhanced-dev`. Keep fork `dev` and `master` free of fork-specific changes; integrate upstream deliberately.
+- Client: Windows x64, C++20/MSVC; xmake 3.x. Server also supports Linux. Angular UI uses pnpm.
+- Runtime configurations at the baseline: `latest` (1.7.104.0), `1.6.1170` (Steam 1.6.1170.0 / GOG 1.6.1179.0). See `Code/client/main.cpp`.
+- Use the exact same build for every participant and server. Upstream authenticates using BUILD_COMMIT; the milestone does not override it.
+
+## Architecture and investigation map
+
+| Area | Source location | Initial focus |
+| --- | --- | --- |
+| Actors and ownership | Code/server/Services/CharacterService.cpp; Code/client/Systems/OwnershipSystem.cpp | Ownership handoff, cell transitions, stale state |
+| Movement and animation | Code/client/Systems/InterpolationSystem.cpp, AnimationSystem.cpp, PlaybackClock.cpp | Playback timing and visible divergence |
+| Inventory and equipment | Code/server/Services/InventoryService.cpp; client services; Code/encoding | Equipped state and late join |
+| Quest and party | Code/server/Services/QuestService.cpp, PartyService.cpp | Leader state, progression and reconnect |
+| Weather and world objects | Code/server/Services/WeatherService.cpp, CalendarService.cpp, ObjectService.cpp | State convergence |
+| Transport and messages | Libraries/TiltedConnect; Code/encoding | Delivery, ordering, version checks |
+| Regression tests | Code/tests | Encoding and playback clock |
+
+The existing model is client-authoritative: each actor has an owner; the server coordinates ownership and relays state. Party leader state drives shared progression. Do not replace this architecture without evidence. Prefer protocol-independent tests first; never guess engine addresses or layouts. Follow AGENTS.md.
+
+## Windows build validation
+
+Run in a VS 2022 developer PowerShell with Git, xmake >=3.0 and MSVC installed. The script uses the existing TPTests target and stops on a failed native command.
+
+```powershell
+git clone --branch enhanced-dev --recurse-submodules https://github.com/roxas458/TiltedEvolution.git
+cd TiltedEvolution
+.\Tools\Scripts\validate_fork.ps1 -SkyrimVersion latest
+# Optional: compile the full native project after unit tests.
+.\Tools\Scripts\validate_fork.ps1 -SkyrimVersion latest -FullBuild
+```
+
+For the older supported runtime choose `-SkyrimVersion 1.6.1170`. Use a separate working checkout or reconfigure when switching runtime. For a playable distribution, follow the existing Windows workflow (native install, server configuration, pnpm UI build, GameFiles and packaging); this script does not generate a playable archive.
+
+The first configuration may download dependencies. The script checks submodule state and does not initialize or reset submodules for you. If needed, use `git submodule update --init --recursive` after inspecting local changes.
+
+## Two-client baseline matrix
+
+Run with a dedicated local server, two identical mod builds and matching game runtime, DLC/plugins and Address Library. Back up saves and use disposable test characters. Test without unrelated mods first. Record the exact commit, runtime, mod list, server settings, reproduction steps, expected vs actual, timestamps and client/server logs. Do not publish private connection details or save files.
+
+| ID | Scenario | Expected observation |
+| --- | --- | --- |
+| F01 | Both clients connect, form party and enter same exterior cell | Both see each other; no crash or disconnect |
+| F02 | Observe one named NPC walking, sitting and standing on both clients | Same NPC state and sensible movement on both |
+| F03 | Leader leaves the cell while guest stays; leader returns | NPC remains coherent across ownership handoff |
+| F04 | Equip and unequip torch, armor and a held item | Remote client sees current equipment |
+| F05 | Enter and leave an interior together | Actors reappear correctly; no duplicate references |
+| F06 | Complete a simple supported quest step as leader | Guest receives expected quest progress |
+| F07 | Disconnect guest and reconnect to the same party/session | Shared state recovers without stale or duplicate actors |
+| F08 | Observe weather, time and a door on both clients | Shared state agrees where upstream supports it |
+
+All rows are **not run** at foundation creation. A passing build is not gameplay verification. No gameplay fix is claimed in this milestone.
+
+## Next milestone: 0.2.0 Network Improvements
+
+Review transport and message ownership paths, collect a reproducible baseline, then isolate one observable regression. Add a targeted test for pure protocol/timing logic when possible. Keep changes small, backwards assumptions explicit, and use matching server/client binaries.
